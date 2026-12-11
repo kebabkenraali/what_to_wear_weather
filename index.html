@@ -9,7 +9,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=1.3.9">
+  <link rel="stylesheet" href="style.css?v=1.4.0">
 </head>
 <body>
   <main>
@@ -42,6 +42,12 @@
         <button id="speakBtn" class="round" type="button" aria-label="Kuuntele" title="Kuuntele"></button>
         <button id="stepBtn" class="round go" type="button" aria-label="Pue yksi vaate kerrallaan" title="Pue yksi vaate kerrallaan"></button>
       </div>
+      <!-- Auringon nousu ja lasku: 24 tunnin aikajana ja onko valoisa vai pimeää -->
+      <button id="sunLine" class="sun-line" type="button" hidden>
+        <span id="sunBar" class="sun-bar" aria-hidden="true"></span>
+        <span id="sunScale" class="sun-scale" aria-hidden="true"></span>
+        <span id="sunText" class="sun-cap"></span>
+      </button>
     </section>
 
     <!-- Vaatteet nyt -->
@@ -112,18 +118,24 @@
       <details class="guide">
         <summary>Käyttöohje</summary>
         <div>
-          <p><b>Ukko ja sää.</b> Ukko näyttää, miltä ulkona tuntuu, ja sillä on päällään ehdotetut vaatteet. Vieressä ovat sään kuva ja lämpötila. Ukkoa tai kaiutinta painamalla sovellus kertoo sään ja miten kannattaa pukeutua.</p>
+          <p><b>Ukko ja sää.</b> Ukko näyttää, miltä ulkona tuntuu, ja sillä on päällään ehdotetut vaatteet. Vieressä ovat sään kuva ja lämpötila. Ukkoa tai kaiutinta painamalla sovellus kertoo sään ja miten kannattaa pukeutua. Ukon alla on 24 tunnin aikajana, joka näyttää aikaa nykyhetken ympärillä: keltainen osuus on valoisa aika, tumma pimeä, päivällä on aurinko ja yöllä kuu, ja sininen viiva on aina täsmälleen keskellä ja osoittaa nykyisen hetken. Aikajanan alla ovat tunninumerot 0, 6, 12 ja 18, ja numeron vieressä vuorokaudenaika: yö, aamu, päivä tai ilta. Numerot liukuvat ajan mukana. Näin aika on ymmärrettävä, vaikka käyttäjä ei osaa lukea kelloa. Rivi on aina keskellä korttia. Aikajanan alla lukee, onko ulkona valoisaa vai pimeää ja milloin aurinko seuraavaksi nousee tai laskee. Riviä painamalla sovellus kertoo sen ääneen. Puheen nopeuden voit vaihtaa tavallisesta hitaaseen asetuksesta Puheen nopeus.</p>
           <p><b>Vaatteet.</b> Ruudut ovat pukemisjärjestyksessä alusvaatteista päällysvaatteisiin. Ruutua painamalla sovellus sanoo vaatteen nimen. Suositus lasketaan seuraavan neljän tunnin säästä tai asettamasi ulkonaoloajan mukaan. Takki valitaan vuodenajan mukaan, ja lämpötila muuttaa sitä vain poikkeuksissa. Sijainti muuttaa vuodenaikojen rajoja: pohjoisessa talvi on pidempi, ja eteläisellä pallonpuoliskolla vuodenajat ovat toisin päin. Sateen uhatessa tai sataessa lista näyttää valitsemasi sadevarusteen: sateenvarjon, sadetakin tai molemmat (asetus kohdasta Sadevaruste). Kevyt tihkusadekin tuo varusteet listalle. Puhe kertoo, mihin aikaan sade alkaa. Ukkosella tai myrskyllä ehdotetaan aina vain sadetakkia.</p>
           <p><b>Pue vaatteet.</b> Nappi näyttää yhden vaatteen kerrallaan isona kuvana. Vihreä oikein-merkki siirtää seuraavaan, nuoli palaa edelliseen ja risti sulkee näkymän.</p>
           <p><b>Illan kortti.</b> Katkoviivalla kehystetty kortti tulee näkyviin, kun sää on klo 18–22 selvästi erilainen kuin nyt: lämpötila muuttuu paljon tai sade, lumisade tai kova tuuli alkaa tai loppuu. Kello ja numero kertovat, mihin aikaan muutos alkaa. Kortti olettaa, että käyttäjä lähtee ylemmän listan vaatteissa. Repun vieressä ovat vain varusteet, jotka kannattaa ottaa mukaan, esimerkiksi sateenvarjo tai lämpimämpi takki. Illan ukkoa painamalla sovellus kertoo saman ääneen.</p>
           <p><b>Heijastin, aurinkorasva ja aurinkolasit.</b> Heijastin on listassa aina loka–maaliskuussa ja muulloin, kun on pimeää. Aurinkorasva tulee listaan UV-indeksin mukaan, ja voit muuttaa sääntöä alla. Aurinkolasit ehdotetaan, kun on valoisaa ja aurinko pääsee paistamaan, tai kun hanki häikäisee.</p>
           <p><b>Paikka.</b> Karttaneula hakee laitteen sijainnin ja suurennuslasi avaa paikkakuntahaun. Merkki ≈ paikan nimen edessä tarkoittaa, että paikka on arvio verkkoyhteydestä. Kun paikka on oikein, sen voi lukita alla olevasta asetuksesta.</p>
-          <p><b>Ei yhteyttä.</b> Yliviivattu pilvi ukon kulmassa tarkoittaa, että sovellus näyttää aiemmin haetun ennusteen. Sää päivittyy itsestään, kun yhteys palaa.</p>
+          <p><b>Ei yhteyttä.</b> Yliviivattu pilvi ukon kulmassa tarkoittaa, että sovellus näyttää aiemmin haetun ennusteen. Sää päivittyy itsestään, kun yhteys palaa. Alatunnisteessa lukee, milloin sää on haettu. Yli kolme tuntia vanha ennuste korostuu ja siinä lukee: Ennuste on 4 tuntia vanha. Päivitä sää ennen kuin pukeudut sen mukaan.</p>
           <p><b>Nämä asetukset.</b> Asetukset aukeavat pitämällä ratasta pohjassa noin sekunnin, tai näppäimistöllä Enterillä. Muutokset tulevat voimaan, kun painat Valmis. Asetukset ja kuvat tallentuvat vain tähän laitteeseen, joten tee niistä varmuuskopio.</p>
         </div>
       </details>
       <label><input type="checkbox" id="setLock"> <span><b>Lukitse näkymä.</b> Sijainti-, haku- ja kalenterinappi piilotetaan, ja paikka pysyy samana.</span></label>
       <label><input type="checkbox" id="setSpeak"> <span><b>Puhe päällä.</b> Sovellus sanoo vaatteen nimen, kun kuvaa painetaan.</span></label>
+      <label class="stack"><b>Puheen nopeus</b>
+        <select id="setRate" aria-label="Puheen nopeus">
+          <option value="0.9">Tavallinen</option>
+          <option value="0.72">Hitaasti: sanat kuuluvat paremmin</option>
+        </select>
+      </label>
       <label class="stack"><b>Lämmön tunne</b>
         <select id="setChill">
           <option value="3">Palelee helposti: lämpimämmät vaatteet</option>
@@ -174,6 +186,6 @@
     </form>
   </dialog>
 
-  <script src="app.js?v=1.3.9"></script>
+  <script src="app.js?v=1.4.0"></script>
 </body>
 </html>

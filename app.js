@@ -461,6 +461,7 @@ const DEFAULT_SETTINGS = {
   rainGear: 'both',  // sadevaruste: 'both' = sateenvarjo ja sadetakki, 'umbrella' = vain sateenvarjo, 'raincoat' = vain sadetakki
   eveningGear: true, // illan kortti näyttää sadevarusteet, vaikka ne olisivat jo ylemmässä listassa
   sun: 'uv3',        // aurinkorasva: 'uv3' | 'uv5' | 'summer' (aina kesällä) | 'never'
+  rate: 0.9,         // puheen nopeus: 0.9 = tavallinen, 0.72 = hitaasti
 };
 // Varusteet, jotka illan kortti toistaa: niiden unohtaminen haittaa eniten.
 const EVENING_GEAR = ['umbrella', 'raincoat', 'rainhat'];
@@ -472,7 +473,7 @@ const CARRY = new Set(['umbrella', 'raincoat', 'rainhat', 'rainpants', 'windbrea
 const CARRY_GROUP = { hoodie: 'mid', woolsweater: 'mid', gloves: 'hands', mittens: 'hands', beanie: 'head', thinbeanie: 'head', earflap: 'head' };
 let settings = { ...DEFAULT_SETTINGS, ...store.get('wtw.settings', {}) };
 let photos = store.get('wtw.photos', {}); // omat valokuvat vaatteista: { avain: dataURL }
-const state = { loc: null, data: null, req: 0, stale: false, view: null };
+const state = { loc: null, data: null, req: 0, stale: false, view: null, fetchedAt: 0 };
 
 function msg(el, text, err = false) {
   el.textContent = text || '';
@@ -494,7 +495,8 @@ function speak(text) {
     u.lang = 'fi-FI';
     const voice = speechSynthesis.getVoices().find((v) => v.lang && v.lang.toLowerCase().startsWith('fi'));
     if (voice) u.voice = voice;
-    u.rate = 0.9;
+    // Nopeus on asetus: hidas puhe kuuluu paremmin, kun tekstiä ei lue.
+    u.rate = Number(settings.rate) > 0 ? Number(settings.rate) : 0.9;
     speechSynthesis.speak(u);
   } catch {}
 }
@@ -534,7 +536,9 @@ function summaryText(v) {
   if (s.windy) parts.push('Tuulee. Pue takki, joka suojaa tuulelta');
   if (s.icy) parts.push('On liukasta. Kävele varovasti');
   if (has('sunscreen', 'sunhat')) parts.push(s.clearish ? 'Aurinko paistaa. Suojaa iho ja pää' : 'Laita aurinkorasvaa');
-  if (has('reflector')) parts.push(s.anyDark ? 'On pimeää. Laita heijastin' : 'Laita heijastin');
+  if (v.sunParts) parts.push(...v.sunParts);
+  // Auringon ajat kertoivat jo, onko nyt pimeää; muussa tapauksessa tila kerrotaan tässä.
+  if (has('reflector')) parts.push(v.sunParts || !s.anyDark ? 'Laita heijastin' : 'On pimeää. Laita heijastin');
   return parts.join('. ') + '.';
 }
 // Illan ukkoa painamalla kuultava teksti: mihin aikaan sää muuttuu, miten, ja mitä kannattaa ottaa mukaan.
@@ -548,6 +552,7 @@ function laterText(v) {
   if (d <= -3) what.push('On kylmempää');
   if (d >= 3) what.push('On lämpimämpää');
   const parts = [`Illalla kello ${v.hour} sää muuttuu`, ...what];
+  if (v.darkParts) parts.push(...v.darkParts); // pimeäksi tulee illan aikana
   if (v.extra.length) parts.push('Ota mukaan: ' + v.extra.map((i) => i.name.replace(' päälle', '').toLowerCase()).join(', '));
   return parts.join('. ') + '.';
 }
@@ -680,6 +685,184 @@ function nowIndex(data) {
   const h = localHour(data);
   return data.hourly.time.findIndex((x) => x.slice(0, 13) >= h);
 }
+// Paikan kellonaika minuutin tarkkuudella, esim. "2026-12-11T15:42". Käytetään, kun
+// kysytään, onko juuri nyt valoisaa vai pimeää.
+function localMinute(data) {
+  return new Date(Date.now() + (data.utc_offset_seconds || 0) * 1000).toISOString().slice(0, 16);
+}
+
+// ---------- Auringonnousu ja -lasku ----------
+// Auringon nousu- ja laskuajat tulevat Open-Meteolta (daily=sunrise,sunset) paikan paikallisajassa.
+// Niistä lasketaan, onko ulkona valoisaa vai pimeää ja milloin tila muuttuu. Tämä on tarkempaa kuin
+// tuntikohtainen is_day, koska tästä näkee myös hetken tarkkuudella, milloin pimeäksi tulee.
+
+// "2026-12-11T15:12" tai "2026-12-11T15" -> minuutit, jotka lajitellaan oikeaan järjestykseen.
+// Päivä muunnetaan minuuteiksi vain, jotta eri päivät menevät peräkkäin; kello pysyy paikallisena.
+function absMin(iso) {
+  if (typeof iso !== 'string' || iso.length < 13) return null;
+  const day = Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 60000;
+  const hh = +iso.slice(11, 13);
+  const mm = iso.length >= 16 ? +iso.slice(14, 16) : 0;
+  if (![day, hh, mm].every(Number.isFinite)) return null;
+  return day + hh * 60 + mm;
+}
+// Minuutit -> kello muodossa "15.12".
+const clockOf = (t) => (t == null ? '' : `${Math.floor((t % 1440) / 60)}.${String(t % 1440 % 60).padStart(2, '0')}`);
+
+// Auringon tapahtumat lajiteltuna: { t: minuutti, rise: true = nousu }. Palauttaa null, jos aikoja ei ole.
+// Napin yli (polar day/night) nousu ja lasku ovat samana päivänä samalla hetkellä, jolloin ne ohitetaan
+// ja tilanne luetaan tuntikohtaisesta is_day:sta. Siksi taulukkoon laitetaan aluksi ankkuri: ensimmäisen
+// tunnin is_day kertoo, onko taulikon alussa valoisaa.
+function sunEvents(data) {
+  const d = data && data.daily;
+  if (!d || !Array.isArray(d.sunrise) || !Array.isArray(d.sunset)) return null;
+  const ev = [];
+  const h = data.hourly;
+  const first = h && h.time && h.time.length ? absMin(h.time[0]) : null;
+  if (first != null && h.is_day && h.is_day.length) ev.push({ t: first, rise: !!h.is_day[0], anchor: true });
+  for (let i = 0; i < d.sunrise.length; i++) {
+    const rise = absMin(d.sunrise[i]);
+    const set = absMin(d.sunset[i]);
+    if (rise == null || set == null || rise === set) continue;
+    ev.push({ t: rise, rise: true }, { t: set, rise: false });
+  }
+  return ev.sort((a, b) => a.t - b.t);
+}
+
+// Onko hetki valoisaa? true = aurinko on nousenut, false = pimeää, null = ei tietoa.
+function lightAt(ev, m) {
+  if (!ev || !ev.length || m == null) return null;
+  let last = null;
+  for (const e of ev) { if (e.t <= m) last = e; else break; }
+  // Ennen ensimmäistä tapahtumaa: ankkuri kertoo tilanteen, joten oletetaan sama.
+  // Jos ankkuria ei ole (ei tuntidataa), ensimmäinen tapahtuma on muutos: tila on sen vastakohta.
+  if (!last) return ev[0].anchor ? !!ev[0].rise : !ev[0].rise;
+  return last.rise;
+}
+
+// Seuraava nousu ja lasku annetun hetken jälkeen. Palauttaa minuutit tai null.
+function nextSun(ev, m) {
+  const out = { rise: null, set: null };
+  if (!ev || m == null) return out;
+  for (const e of ev) {
+    if (e.t <= m) continue;
+    if (e.rise) { if (out.rise == null) out.rise = e.t; }
+    else if (out.set == null) out.set = e.t;
+    if (out.rise != null && out.set != null) break;
+  }
+  return out;
+}
+
+// Ruudulle ja puheeseen: onko nyt valoisaa vai pimeää, ja milloin tila seuraavaksi muuttuu.
+function sunInfo(data) {
+  const ev = sunEvents(data);
+  const now = absMin(localMinute(data));
+  const light = now == null ? null : lightAt(ev, now);
+  if (light == null) return null;
+  const target = light ? nextSun(ev, now).set : nextSun(ev, now).rise;
+  const word = light ? 'laskee' : 'nousee';
+  const tomorrow = target != null && Math.floor(target / 1440) > Math.floor(now / 1440);
+  const time = target == null ? '' : clockOf(target);
+  const line = (light ? 'Valoisaa' : 'Pimeää') + (time ? ` · ${word} ${tomorrow ? 'huomenna ' : ''}${time}` : '');
+  const parts = [light ? 'Nyt on valoisaa' : 'Nyt on pimeää'];
+  if (time) parts.push(`Aurinko ${word} ${tomorrow ? 'huomenna ' : ''}kello ${time}`);
+  else parts.push(light ? 'Aurinko ei laske tänään' : 'Aurinko ei nouse tänään'); // napin yli
+  const band = dayBand(data);
+  return { light, line, parts, bar: band.bar, scale: band.scale };
+}
+
+// ---------- 24 tunnin aikajana ----------
+// Vaakarivi, jossa on 24 tuntia nykyhetken ympärillä (12 tuntia kumpaankin suuntaan):
+// valoisa keltainen, pimeä tumma. Kaistalla on auringon ja kuun symbolit, ja sen alla
+// ovat numerot ja vuorokaudenajat. Sininen osoitin nykyisestä hetkestä on aina keskellä,
+// koska käyttäjä ei välttämättä osaa kelloa: tärkein hetki (nyt) on keskellä ja muu
+// aika sen ympärillä.
+
+const BAND_SUN = svg(sunPic(32, 32, 11));
+// Kuu 24 yksikön ruudussa ( Feather-tyylinen sirppi ), keskitetty.
+const BAND_MOON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" fill="#ffe08a" stroke="#c9a94a" stroke-width="1.2"/></svg>`;
+
+function dayBand(data) {
+  const ev = sunEvents(data);
+  const nowAbs = absMin(localMinute(data));
+  if (!ev || !ev.length || nowAbs == null) return { bar: '', scale: '' };
+  // Ikkuna on aina 24 tuntia nykyhetken ympärillä, joten nyt-viiva on aina keskellä.
+  const HALF = 720;
+  const from = nowAbs - HALF;
+  const to = nowAbs + HALF;
+  // pc = sijainti kaistalla (absoluuttinen minuutti), pct = osuus (kesto).
+  const pct = (d) => `${((d / (to - from)) * 100).toFixed(2)}%`;
+  const pc = (m) => pct(m - from);
+  // Kaista, joka jatkuu samalla valoisuudella, pidetään yhtenä.
+  const segs = [];
+  const push = (a, b, lit) => {
+    if (b <= a) return;
+    const last = segs[segs.length - 1];
+    if (last && last.light === lit) last.to = b;
+    else segs.push({ from: a, to: b, light: lit });
+  };
+  let cur = from;
+  let light = lightAt(ev, from);
+  for (const e of ev) {
+    if (e.t <= from) continue;
+    if (e.t >= to) break;
+    push(cur, e.t, light);
+    light = e.rise;
+    cur = e.t;
+  }
+  push(cur, to, light);
+  let clip = '';
+  for (const s of segs) {
+    clip += `<i class="tb${s.light ? ' day' : ''}" style="left:${pc(s.from)};width:${pct(s.to - s.from)}"></i>`;
+  }
+  // Symbolit jokaiseen tarpeeksi leveään kaistaan (alle 2,5 h: ei mahdu kuva).
+  let marks = '';
+  for (const s of segs) {
+    if (s.to - s.from < 150) continue;
+    marks += `<span class="ti" style="left:${pc((s.from + s.to) / 2)}">${s.light ? BAND_SUN : BAND_MOON}</span>`;
+  }
+  // Kuuden tunnin kohdat: tuntiraja kaistalla ja sen alla numero ja vuorokaudenaika.
+  // Numerot ja sanat liukuvat ajan mukana, mutta nyt on aina keskellä.
+  const words = ['yö', 'aamu', 'päivä', 'ilta'];
+  let ticks = '';
+  let scale = '';
+  for (let m = Math.ceil(from / 360) * 360; m < to; m += 360) {
+    const hh = Math.floor((m % 1440) / 60);
+    ticks += `<i class="tt${lightAt(ev, m) ? ' on-day' : ''}" style="left:${pc(m)}"></i>`;
+    // Reunassa oleva teksti siirretään sisäänpäin, jotta se ei leikkaudu.
+    const edge = m - from < 115 ? ' l' : to - m < 115 ? ' r' : '';
+    scale += `<i${edge ? ` class="${edge.trim()}"` : ''} style="left:${pc(m)}"><b>${hh}</b> ${words[hh / 6]}</i>`;
+  }
+  const bar = `<span class="sun-clip">${clip}${ticks}${marks}</span><i class="tnow" style="left:${pc(nowAbs)}"></i>`;
+  return { bar, scale };
+}
+
+// ---------- Ennusteen ikä ----------
+// Alatunnisteessa näkyy, milloin ennuste on haettu. Tuore ennuste riittää yleensä päivän ajan;
+// yli kolme tuntia vanha ennuste korostuu, jotta huomaa sen ennen kuin pukeutuu sen mukaan.
+const ageWords = (ms) => {
+  const m = Math.max(1, Math.floor(ms / 60000));
+  if (m < 60) return `${m} minuuttia`;
+  const h = Math.floor(m / 60);
+  return `${h} ${h === 1 ? 'tunti' : 'tuntia'}`;
+};
+function updateAge() {
+  const el = $('updated');
+  if (!el) return;
+  let t = state.fetchedAt;
+  if (!t) {
+    const c = store.get('wtw.forecast', null);
+    t = c && c.t ? c.t : 0;
+  }
+  if (!t) { el.textContent = ''; el.classList.remove('old'); return; }
+  const age = Date.now() - t;
+  const clock = new Date(t).toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' });
+  const old = age >= 3 * 3600 * 1000;
+  el.textContent = old ? `· Ennuste on ${ageWords(age)} vanha`
+    : age >= 3600 * 1000 ? `· ${clock} · ${ageWords(age)} sitten`
+      : `· ${clock}`;
+  el.classList.toggle('old', old);
+}
 
 function showOffline(on) {
   $('offline').hidden = !on;
@@ -694,14 +877,16 @@ async function loadWeather() {
       + `?latitude=${lat}&longitude=${lon}`
       + '&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,wind_gusts_10m,is_day'
       + '&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,snowfall,snow_depth,weather_code,wind_speed_10m,wind_gusts_10m,uv_index,is_day'
+      + '&daily=sunrise,sunset'
       + '&wind_speed_unit=ms&timezone=auto&forecast_days=2';
     const data = await getJson(url);
     if (req !== state.req) return;
     state.data = data;
     state.stale = false;
     store.set('wtw.forecast', { t: Date.now(), lat, lon, data });
+    state.fetchedAt = Date.now();
+    updateAge();
     showOffline(false);
-    $('updated').textContent = '· ' + new Date().toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' });
     render();
   } catch {
     if (req !== state.req) return;
@@ -712,6 +897,8 @@ async function loadWeather() {
     if (usable) {
       state.data = c.data;
       state.stale = true;
+      state.fetchedAt = c.t; // ikä näkyy: vanha ennuste on korostettu
+      updateAge();
       showOffline(false);
       render();
     } else {
@@ -759,6 +946,21 @@ function summarize(data, idx) {
   const temp = pick('temperature_2m');
   const codes = pick('weather_code');
   const days = pick('is_day');
+  // Pimeä ja valoisa lasketaan auringon nousu- ja laskuajoista. Tuntikohtainen is_day on varalla,
+  // jos aikoja ei ole (vanha ennuste tai kelvoton vastaus).
+  const ev = sunEvents(data);
+  const lightFlags = idx.map((i, k) => {
+    const t = absMin(h.time[i]);
+    const fromSun = t == null ? null : lightAt(ev, t + 30); // tunnin puoliväli
+    return fromSun == null ? !!days[k] : fromSun;
+  });
+  const t0 = absMin(h.time[idx[0]]);
+  const t1 = absMin(h.time[idx[idx.length - 1]]);
+  // Pimeää on, kun jokin hetki ikkunassa on pimeä: joko reunat pimeinä tai aurinko laskee ikkunan sisällä.
+  const anyDark = ev && ev.length && t0 != null && t1 != null
+    ? lightAt(ev, t0) === false || lightAt(ev, t1 + 60) === false
+      || ev.some((e) => !e.rise && e.t > t0 && e.t < t1 + 60)
+    : days.some((d) => !d);
   const s = {
     feelsMin: Math.min(...feels), feelsMax: Math.max(...feels),
     feelsAvg: sum(feels) / feels.length,
@@ -771,9 +973,9 @@ function summarize(data, idx) {
     gust: Math.max(...pick('wind_gusts_10m')),
     uv: Math.max(...pick('uv_index')),
     codes,
-    daylight: days.some(Boolean),
-    anyDark: days.some((d) => !d),
-    mostlyDay: sum(days) * 2 >= days.length,
+    daylight: lightFlags.some(Boolean),
+    anyDark,
+    mostlyDay: lightFlags.filter(Boolean).length * 2 >= lightFlags.length,
     clearish: codes.some((c) => c <= 2),
   };
   derive(s);
@@ -1056,16 +1258,31 @@ function render() {
   const sNow = summarize(data, w.now);
   const wearNow = wearFor(sNow);
   const feel = feelCat(c.apparent_temperature - settings.chill);
+  // Valoisa ja pimeä: auringon nousu- ja laskuajat ratkaisevat. Ilman aikoja käytetään is_day-arvoa.
+  const sun = sunInfo(data);
+  const isDay = sun ? sun.light : !!c.is_day;
   const fx = {
     wind: c.wind_speed_10m >= WINDY || (c.wind_gusts_10m || 0) >= GUSTY,
     rain: isRainCode(c.weather_code),
     snow: isSnowCode(c.weather_code),
-    sun: !!c.is_day && c.weather_code <= 1,
+    sun: isDay && c.weather_code <= 1,
     thunder: c.weather_code >= 95,
     fog: isFogCode(c.weather_code),
-    night: !c.is_day,
+    night: !isDay,
   };
-  drawScene('now', feel, fx, { pic: skyIcon(c.weather_code, !!c.is_day), name: skyName(c.weather_code) }, c.temperature_2m, wearNow);
+  drawScene('now', feel, fx, { pic: skyIcon(c.weather_code, isDay), name: skyName(c.weather_code) }, c.temperature_2m, wearNow);
+  // Auringon nousu ja lasku: 24 tunnin aikajana ja teksti siitä, onko nyt valoisa vai pimeää.
+  const sunEl = $('sunLine');
+  if (sun) {
+    $('sunBar').innerHTML = sun.bar;
+    $('sunScale').innerHTML = sun.scale;
+    $('sunScale').hidden = !sun.bar; // numerot vain, kun kaista on piirretty
+    $('sunText').textContent = sun.line;
+    sunEl.hidden = false;
+    sunEl.onclick = () => speak(sun.parts.join('. ') + '.');
+  } else {
+    sunEl.hidden = true;
+  }
   // dress = kuinka lämpimästi pukeudutaan (sama luku, jolla vaatteet valitaan)
   const dress = feelCat((sNow.feelsMin + sNow.feelsAvg) / 2 - settings.chill);
   // Kellonaika, jolloin sade alkaa nyt-ikkunassa (puheeseen), kun juuri nyt ei sata.
@@ -1074,7 +1291,7 @@ function render() {
     const from = rainStartHour(data, w.now);
     if (from != null) rainSay = from === +data.hourly.time[w.now[0]].slice(11, 13) ? 'Sataa pian' : `Sade alkaa kello ${from}`;
   }
-   state.view = { feel, fx, temp: c.temperature_2m, wear: wearNow, s: sNow, dress, rainSay };
+   state.view = { feel, fx, temp: c.temperature_2m, wear: wearNow, s: sNow, dress, rainSay, sunParts: sun ? sun.parts : null };
    $('staleBadge').hidden = !state.stale;
    // Update rain information in the user view
    const rainEl = $('nowRain');
@@ -1107,6 +1324,16 @@ function render() {
     const sEve = summarize(data, w.evening);
     if (veryDifferent(sNow, sEve)) {
       const extra = eveningExtras(wearNow, sEve);
+      // Pimeäksi tulee illan aikana: kerro tarkka hetki, kun aurinko laskee illan ikkunan sisällä.
+      let darkParts = null;
+      if (!sNow.anyDark && sEve.anyDark) {
+        const t0 = absMin(data.hourly.time[w.evening[0]]);
+        const t1 = absMin(data.hourly.time[w.evening[w.evening.length - 1]]);
+        const set = t0 == null ? null : nextSun(sunEvents(data), t0 - 1).set;
+        darkParts = set != null && t1 != null && set <= t1 + 60
+          ? [`Illalla kello ${clockOf(set)} tulee pimeää`]
+          : ['Illalla tulee pimeää'];
+      }
       // Kellonaika: ensimmäinen illan tunti, jona sää poikkeaa nykyisestä (sade, lumi, tuuli tai tuntuu-lämpötilan luokka).
       const hourState = (i) => {
         const h = data.hourly;
@@ -1133,10 +1360,11 @@ function render() {
       $('laterClothes').replaceChildren(...clothesEls(extra));
       $('laterClothes').hidden = !extra.length;
       $('laterTake').hidden = !extra.length;
-      state.later = { hour, s: sEve, now: sNow, extra };
+      state.later = { hour, s: sEve, now: sNow, extra, darkParts };
       later.hidden = false;
     }
   }
+  updateAge(); // ikä voi muuttua ilman uutta hakua, joten se päivitetään joka renderöinnissä
   fit();
 }
 
@@ -1259,6 +1487,7 @@ function clothesRow(key) {
 function fillSettingsForm() {
   $('setLock').checked = settings.lock;
   $('setSpeak').checked = settings.speak;
+  $('setRate').value = String(settings.rate ?? 0.9);
   $('setChill').value = String(settings.chill);
   $('setOuting').checked = settings.outing;
   $('setRainPop').value = String(settings.rainPop);
@@ -1288,6 +1517,7 @@ function readForm() {
   return {
     lock: $('setLock').checked,
     speak: $('setSpeak').checked,
+    rate: +$('setRate').value || 0.9,
     chill: +$('setChill').value,
     outing: $('setOuting').checked,
     rainPop: +$('setRainPop').value,
@@ -1599,7 +1829,7 @@ function refresh() {
   // osia ja se jäisi tyhjäksi. Ladataan sivu kerran uudelleen ohi muistin; jos sekään ei auta,
   // näytetään kuva ja nappi, jolla voi yrittää uudelleen.
   const freshUrl = () => location.pathname + '?v=' + Date.now();
-  if (!$('stepBtn') || !$('settings') || !$('offline') || !$('srStatus') || !$('saveBackup') || !$('setRainPop') || !$('setRainGear') || !$('setSun') || !$('laterBag') || !$('steps').showModal) {
+  if (!$('stepBtn') || !$('settings') || !$('offline') || !$('srStatus') || !$('saveBackup') || !$('setRainPop') || !$('setRainGear') || !$('setSun') || !$('setRate') || !$('sunScale') || !$('laterBag') || !$('steps').showModal) {
     let tried = true;
     try {
       tried = !!sessionStorage.getItem('wtw.reloaded');
@@ -1657,6 +1887,7 @@ function refresh() {
   window.addEventListener('resize', queueFit);
   window.addEventListener('online', refresh);
   setInterval(refresh, 30 * 60 * 1000);
+  setInterval(updateAge, 60 * 1000); // ennusteen ikä päivittyy minuutin välein
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && Date.now() - lastRefresh > 10 * 60 * 1000) refresh();
   });

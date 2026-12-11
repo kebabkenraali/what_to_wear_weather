@@ -91,6 +91,11 @@ Silloin se näyttää viimeksi haetun sään.
 Kulmassa näkyy pilvi, jonka yli menee punainen viiva.
 Se tarkoittaa: sää ei ole aivan uusi.
 
+Alatunnisteessa lukee, milloin sää on haettu.
+Kun sää on yli kolme tuntia vanha, alatunniste korostuu ja siinä lukee:
+Ennuste on 4 tuntia vanha.
+Silloin kannattaa päivittää sää ennen kuin pukeutuu sen mukaan.
+
 ## Kuuntele
 
 Sovellus osaa puhua.
@@ -98,6 +103,7 @@ Sovellus osaa puhua.
 - Paina vaatteen kuvaa. Sovellus sanoo vaatteen nimen.
 - Paina ukkoa. Sovellus kertoo sään. Se kertoo myös, miten kannattaa pukeutua. Esimerkiksi: Ulkona on kylmä. Pue lämpimät vaatteet.
 - Paina kaiuttimen kuvaa. Sovellus kertoo saman.
+- Paina valoisa/pimeä-riviä. Sovellus kertoo, onko ulkona valoisaa ja milloin aurinko seuraavaksi nousee tai laskee.
 
 iPhonessa ja iPadissa suomen kielen ääni on yleensä valmiina.
 
@@ -197,6 +203,8 @@ Silloin näet toisen kortin.
 
 Kortissa on kello ja kuu.
 Kortissa lukee kellonaika, esimerkiksi 19:00. Se on ensimmäinen tunti illalla, jona sää poikkeaa nykyisestä.
+
+Jos illan aikana tulee pimeää, sovellus kertoo milloin. Esimerkiksi: Illalla kello 15.12 tulee pimeää.
 
 Kortin ukko näyttää illan sään.
 
@@ -369,6 +377,7 @@ Näppäimistöllä: siirry rattaaseen sarkaimella ja paina Enter.
 
 - **Lukitse näkymä.** Sijainnin, haun ja kalenterin napit piilotetaan. Paikka pysyy samana. Valitse ensin oikea paikka ja lukitse vasta sitten.
 - **Puhe päällä.** Sovellus sanoo vaatteen nimen, kun kuvaa painetaan. Voit ottaa puheen pois.
+- **Puheen nopeus.** Valitse Tavallinen tai Hitaasti. Hitaasti sanat kuuluvat paremmin, kun tekstiä ei lue. Alussa valinta on: Tavallinen.
 - **Lämmön tunne.** Jos käyttäjä palelee helposti, sovellus ehdottaa lämpimämpiä vaatteita. Jos käyttäjälle tulee helposti kuuma, sovellus ehdottaa kevyempiä vaatteita.
 - **Ulkonaoloaika.** Sovellus valitsee vaatteet sen ajan mukaan, kun käyttäjä on ulkona. Esimerkiksi kello 8–16. Muuten sovellus katsoo seuraavat 4 tuntia.
 - **Sateenvarjo varmuuden vuoksi.** Joskus ei sada, mutta sade on mahdollinen. Voit valita, milloin sovellus ehdottaa silloin sateenvarjoa. Voit valita 30, 40, 50 tai 70 prosenttia. Voit myös valita: ei koskaan varmuuden vuoksi. Alussa valinta on 50 prosenttia.
@@ -419,6 +428,42 @@ Silloin sovellus valitsee vaatteet koko ulkonaoloajalle.
 
 - Lokakuusta maaliskuuhun aina.
 - Muina kuukausina silloin, kun ulkona on pimeää.
+
+Pimeä ja valoisa tiedetään auringon nousu- ja laskuajista.
+Siksi heijastin tulee listaan jo hetkeä ennen kuin aurinko laskee.
+
+### Milloin sovellus näyttää: valoisaa vai pimeää?
+
+Ukon alla on 24 tunnin aikajana. Kaista kuvaa aikaa nykyhetken ympärillä: 12 tuntia taakse ja 12 tuntia eteen:
+
+- keltainen osuus on valoisa aika
+- tumma osuus on pimeä aika
+- aurinko on päivällä, kuu yöllä
+- sininen pystyviiva on aina täsmälleen keskellä ja osoittaa nykyisen hetken
+- numerot 0, 6, 12 ja 18 alla kertovat, kello kuinka monta kohta on. Numeron vieressä lukee vuorokaudenaika: yö, aamu, päivä tai ilta. Näin aika on ymmärrettävä, vaikka lukua ei osaa. Numerot liukuvat ajan mukana
+- rivi on aina täsmälleen keskellä korttia ja kuvarakennetta
+
+Rivin alla lukee: Valoisaa · laskee 15.12
+
+Tai: Pimeää · nousee huomenna 9.15
+
+Rivi kertoo kaksi asiaa:
+
+1. Onko ulkona juuri nyt valoisaa vai pimeää.
+2. Milloin tila seuraavaksi muuttuu.
+
+Aikajanasta näkee yhdellä silmäyksellä, missä päivävaiheessa mennään.
+
+Riviä painamalla sovellus kertoo saman ääneen.
+
+Sovellus käyttää tietoa myös muualla:
+
+- heijastin tulee listaan, kun pimeä koittaa
+- aurinkorasva ja aurinkolaset tulevat listaan, kun on valoisaa
+- laki tulee listaan, kun on valoisaa
+- ukon taivas näyttää kuun, kun on pimeää.
+
+Jos auringon aikoja ei ole saatavilla, sovellus käyttää sääennusteen tuntikohtaista valoisa-arvoa.
 
 ### Milloin sovellus ehdottaa aurinkorasvaa?
 
@@ -631,9 +676,23 @@ Päivitys kestää noin minuutin.
 
 ## Versio ja muutokset
 
-Uusin versio on 1.3.9.
+Uusin versio on 1.4.0.
 
 Kaikki versiot ovat sivulla [Releases](https://github.com/kebabkenraali/what_to_wear_weather/releases).
+
+### 1.4.0
+
+- Uusi aikajana ukon alla näyttää 24 tuntia nykyhetken ympärillä: keltainen kaista on valoisa aika, tumma pimeä, päivällä on aurinko ja yöllä kuu. Sininen osoitin nykyisestä hetkestä on aina täsmälleen keskellä, joten tärkein hetki (nyt) on helppo löytää.
+- Aikajanan alla on tunninumerot 0, 6, 12 ja 18, ja numeron vieressä vuorokaudenaika: yö, aamu, päivä tai ilta. Numerot liukuvat ajan mukana. Näin aika on ymmärrettävä, vaikka lukua ei osaa. Rivi on aina keskellä korttia.
+- Aikajanan alla lukee, onko ulkona valoisaa vai pimeää ja milloin aurinko seuraavaksi nousee tai laskee. Esimerkiksi: Pimeää · nousee huomenna 9.15.
+- Riviä painamalla sovellus kertoo saman ääneen.
+- Uusi asetus: Puheen nopeus. Valitse Tavallinen tai Hitaasti. Hitaasti sopii, kun tekstiä ei lue.
+- Napin yli (pimeä tai valoisa kausi) puhe kertoo sen: "Aurinko ei nouse tänään."
+- Alatunniste näyttää, milloin sää on haettu. Yli kolme tuntia vanha ennuste korostuu: "Ennuste on 4 tuntia vanha."
+- Valoisa ja pimeä lasketaan auringon nousu- ja laskuajoista, ei enää pelkästään tunnin is_day-arvosta. Siksi tarkkuus on minuutin eikä tunnin.
+- Heijastin, aurinkorasva, aurinkolaset ja lakin ehdotus käyttävät samaa valoisa/pimeä-tietoa.
+- Illan kortti kertoo tarkan hetken, jolloin pimeäksi tulee: "Illalla kello 15.12 tulee pimeää."
+- Sivu mahtuu taas kokonaan ruutuun ilman vieritystä. Aikaisemmin vierityspalkki muutti ruudukon leveyttä, joten kokoelma ei milloinkaan mahtunut.
 
 ### 1.3.9
 

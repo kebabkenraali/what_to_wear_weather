@@ -19,6 +19,9 @@
   }
 }
 * { box-sizing: border-box; }
+/* Vierityspalkki varataan aina, jotta ruudukon leveys ei muutu, kun sivu alkaa mahtua
+   tai ylittää ruudun. Ilman tätä fit()-funktio heiluu eikä sivu milloinkaan mahdu. */
+html { scrollbar-gutter: stable; }
 [hidden] { display: none !important; }
 body {
   margin: 0;
@@ -201,7 +204,10 @@ main:has(#later:not([hidden])) #now .person { flex-basis: min(170px, 19dvh); }
 .sky svg { display: block; width: 1.25em; height: 1.25em; }
 button.round svg, a.back svg { display: block; width: 62%; height: 62%; margin: auto; }
 button.round { display: grid; place-items: center; }
-footer { display: flex; align-items: center; justify-content: center; gap: 8px; }
+footer { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+/* Ennusteen ikä: vanha ennuste korostuu, jotta huomaa sen heti */
+footer #updated.old { color: #c2410c; font-weight: 700; }
+@media (prefers-color-scheme: dark) { footer #updated.old { color: #ffb26b; } }
 footer .cal, footer .gear { width: 30px; height: 30px; padding: 0; border: 0; background: none; border-radius: 50%; display: inline-grid; place-items: center; }
 footer .cal svg, footer .gear svg { width: 24px; height: 24px; display: block; }
 footer .gear { opacity: .55; touch-action: none; }
@@ -296,6 +302,71 @@ dialog#settings::backdrop { background: rgba(10, 20, 35, .55); }
   #now .person, main:has(#later:not([hidden])) #now .person { flex-basis: min(160px, 36dvh); }
   .acts .round { width: 52px; height: 52px; }
   .acts .round.go svg { width: 34px; height: 34px; }
+  .sun-line { font-size: .8rem; gap: 2px; }
+  .sun-bar { height: 16px; border-radius: 8px; }
+  .sun-bar .ti { width: 14px; height: 14px; }
+  .sun-scale { height: 11px; font-size: .62rem; }
+}
+
+/* ---------- Auringon nousu ja lasku: 24 tunnin aikajana ---------- */
+/* Rivi ukon alla on nappi, joten sen painaminen sanoo saman ääneen.
+   Kaista kuvaa 24 tuntia nykyhetken ympärillä: keltainen on valoisa, tumma pimeä.
+   Sininen pystyviiva on aina keskellä ja osoittaa nykyisen hetken.
+   Rivi on aina täsmälleen keskellä korttia: leveys 100 % ja auto-marginaali,
+   joten se ei siirry vasemmalle vaikka sisältö muuttuu. */
+.sun-line {
+  flex-basis: 100%; width: 100%; max-width: 100%;
+  display: flex; flex-direction: column; gap: 3px;
+  border: 0; background: none; padding: 0; margin: 0 auto;
+  font-size: .9rem; font-weight: 700; color: var(--muted);
+  text-align: center;
+}
+.sun-line:hover .sun-cap { color: var(--accent); }
+.sun-bar {
+  position: relative; display: block;
+  height: 20px; border-radius: 10px;
+  background: #2b3a52; overflow: visible;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.14);
+}
+.sun-clip {
+  position: absolute; inset: 0; border-radius: 10px; overflow: hidden;
+}
+.sun-bar .tb { position: absolute; top: 0; bottom: 0; background: #2b3a52; }
+.sun-bar .tb.day { background: #ffefad; }
+/* Tuntirajat 6, 12 ja 18 */
+.sun-bar .tt { position: absolute; top: 2px; bottom: 2px; width: 1px; background: rgba(255,255,255,.32); }
+.sun-bar .tt.on-day { background: rgba(0,0,0,.18); }
+/* Aurinko ja kuu kaistan sisällä */
+.sun-bar .ti {
+  position: absolute; top: 50%; transform: translate(-50%, -50%);
+  width: 17px; height: 17px; line-height: 0;
+}
+.sun-bar .ti svg { width: 100%; height: 100%; display: block; }
+/* Nykyhetki: ohut sininen pystyviiva, joka yltää kaistan yli ja ali */
+.sun-bar .tnow {
+  position: absolute; top: -3px; bottom: -3px; width: 3px;
+  transform: translateX(-1.5px);
+  background: var(--accent); border-radius: 2px;
+  box-shadow: 0 0 0 1.5px var(--card);
+}
+.sun-cap { display: block; text-align: center; }
+/* Ajan kuva aikajanan alla: numero ja vuorokaudenaika, esim. "12 päivä".
+   Sanat auttavat, kun lukua ei ymmärrä. Numerot liukuvat ajan mukana,
+   mutta nyt-viiva on aina keskellä. Reunassa oleva teksti siirretään sisäänpäin. */
+.sun-scale {
+  position: relative; display: block;
+  height: 13px; font-size: .68rem; font-weight: 700; color: var(--muted);
+}
+.sun-scale i {
+  position: absolute; top: 0; font-style: normal; white-space: nowrap;
+  transform: translateX(-50%);
+}
+.sun-scale i b { font-weight: 800; }
+.sun-scale i.l { transform: none; }
+.sun-scale i.r { transform: translateX(-100%); }
+/* Tummassa tilassa kaistan reuna kirkastetaan, jotta pimeä osuus erottuu kortista */
+@media (prefers-color-scheme: dark) {
+  .sun-bar { box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); }
 }
 
 /* ---------- Saavutettavuus ---------- */
